@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Facial Recognition Demo</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #1f2937, #111827);
+            color: #e5e7eb;
+            min-height: 100vh;
+        }
+        .header {
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+            padding: 1.5rem;
+            border-radius: 0.5rem;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2);
+        }
+        .card {
+            background: #1f2937;
+            border-radius: 0.5rem;
+            padding: 1.5rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+            transition: transform 0.2s;
+        }
+        .card:hover {
+            transform: translateY(-2px);
+        }
+        .alerts {
+            max-height: 200px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #3b82f6 #1f2937;
+        }
+        .alerts::-webkit-scrollbar {
+            width: 8px;
+        }
+        .alerts::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        .alerts::-webkit-scrollbar-thumb {
+            background: #3b82f6;
+            border-radius: 4px;
+        }
+        .alert-new {
+            animation: glow 2s ease-in-out;
+        }
+        @keyframes glow {
+            0% { background: rgba(239, 68, 68, 0.3); }
+            50% { background: rgba(239, 68, 68, 0.5); }
+            100% { background: transparent; }
+        }
+        .table-container {
+            max-height: 400px;
+            overflow-y: auto;
+            scrollbar-width: thin;
+            scrollbar-color: #3b82f6 #1f2937;
+        }
+        .table-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        .table-container::-webkit-scrollbar-track {
+            background: #1f2937;
+        }
+        .table-container::-webkit-scrollbar-thumb {
+            background: #3b82f6;
+            border-radius: 4px;
+        }
+        .spinner {
+            border: 4px solid #3b82f6;
+            border-top: 4px solid transparent;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .fade-in {
+            animation: fadeIn 0.5s ease-in;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container mx-auto p-6">
+        <header class="header mb-6 text-center">
+            <h1 class="text-4xl font-bold text-white">Facial Recognition Demo</h1>
+            <p class="text-lg text-gray-200 mt-2">APSCSCL AI Hackathon - Real-Time Warehouse Surveillance</p>
+        </header>
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div class="card">
+                <h2 class="text-2xl font-semibold mb-4">Video Feed</h2>
+                <div id="videoLoading" class="spinner mb-4"></div>
+                <img id="videoFeed" src="http://localhost:8000/video_feed" alt="Video Feed" class="w-full rounded-lg hidden fade-in" onload="hideVideoLoading()" onerror="showVideoError()">
+            </div>
+            <div class="card">
+                <h2 class="text-2xl font-semibold mb-4">Alerts</h2>
+                <div id="alerts" class="alerts bg-red-900/30 p-4 rounded-lg text-red-300">
+                    <p id="alertsPlaceholder">No alerts</p>
+                </div>
+            </div>
+        </div>
+        <div class="card mt-6">
+            <h2 class="text-2xl font-semibold mb-4">Event Logs</h2>
+            <div id="logsLoading" class="spinner mb-4"></div>
+            <div class="table-container hidden" id="logsTableContainer">
+                <table id="logsTable" class="min-w-full bg-gray-800 rounded-lg">
+                    <thead>
+                        <tr class="bg-gray-700">
+                            <th class="px-6 py-3 text-left">Timestamp</th>
+                            <th class="px-6 py-3 text-left">Track ID</th>
+                            <th class="px-6 py-3 text-left">Status</th>
+                            <th class="px-6 py-3 text-left">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody id="logsBody"></tbody>
+                </table>
+            </div>
+            <p id="logsError" class="text-red-400 hidden mt-2">Error loading logs</p>
+        </div>
+    </div>
+    <script>
+        // WebSocket for real-time alerts
+        const ws = new WebSocket('ws://localhost:8000/ws/alerts');
+        const alertsDiv = document.getElementById('alerts');
+        const alertsPlaceholder = document.getElementById('alertsPlaceholder');
+        const maxAlerts = 5;
+        let alerts = [];
+
+        ws.onmessage = (event) => {
+            alerts.unshift({ message: event.data, id: Date.now() });
+            if (alerts.length > maxAlerts) {
+                alerts.pop();
+            }
+            updateAlerts();
+        };
+
+        ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+            alertsPlaceholder.innerHTML = 'Error connecting to alerts';
+            alertsPlaceholder.classList.remove('hidden');
+        };
+
+        ws.onclose = () => {
+            alertsPlaceholder.innerHTML = 'Alerts connection closed';
+            alertsPlaceholder.classList.remove('hidden');
+        };
+
+        function updateAlerts() {
+            if (alerts.length === 0) {
+                alertsPlaceholder.classList.remove('hidden');
+                alertsDiv.innerHTML = '<p id="alertsPlaceholder">No alerts</p>';
+                return;
+            }
+            alertsPlaceholder.classList.add('hidden');
+            alertsDiv.innerHTML = alerts.map(alert => `
+                <p class="alert-new mb-2">${alert.message}</p>
+            `).join('');
+        }
+
+        // Fetch logs periodically
+        async function fetchLogs() {
+            const logsLoading = document.getElementById('logsLoading');
+            const logsTableContainer = document.getElementById('logsTableContainer');
+            const logsError = document.getElementById('logsError');
+            try {
+                logsLoading.classList.remove('hidden');
+                logsError.classList.add('hidden');
+                const response = await fetch('http://localhost:8000/logs');
+                const logs = await response.json();
+                updateLogsTable(logs);
+                logsTableContainer.classList.remove('hidden');
+            } catch (error) {
+                console.error('Error fetching logs:', error);
+                logsTableContainer.classList.add('hidden');
+                logsError.classList.remove('hidden');
+            } finally {
+                logsLoading.classList.add('hidden');
+            }
+        }
+
+        function updateLogsTable(logs) {
+            const logsBody = document.getElementById('logsBody');
+            logsBody.innerHTML = logs.map((log, index) => `
+                <tr class="${index % 2 === 0 ? 'bg-gray-800' : 'bg-gray-900'} fade-in">
+                    <td class="px-6 py-3">${log.timestamp}</td>
+                    <td class="px-6 py-3">${log.track_id}</td>
+                    <td class="px-6 py-3">${log.status}</td>
+                    <td class="px-6 py-3">${log.details}</td>
+                </tr>
+            `).join('');
+        }
+
+        // Video feed loading/error handling
+        function hideVideoLoading() {
+            document.getElementById('videoLoading').classList.add('hidden');
+            document.getElementById('videoFeed').classList.remove('hidden');
+        }
+
+        function showVideoError() {
+            document.getElementById('videoLoading').classList.add('hidden');
+            document.getElementById('videoFeed').outerHTML = '<p class="text-red-400">Error loading video feed</p>';
+        }
+
+        // Initial fetch and periodic updates
+        fetchLogs();
+        setInterval(fetchLogs, 5000); // Update every 5 seconds
+    </script>
+</body>
+</html>
